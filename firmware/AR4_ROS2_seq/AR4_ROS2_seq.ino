@@ -87,6 +87,10 @@ const int CAL_DIR[] = {-1, -1, 1,
 const int CAL_SPEED = 500;          // 电机每秒步数
 const int CAL_SPEED_MULT[] = {
     1, 1, 1, 2, 1, 1};  // 用于调整电机每旋转步数的乘数
+// Humanoi: how far a joint may travel looking for its switch, as a multiple of its range (JOINT_LIMIT_MAX - MIN)
+// J6 1.6 (~500°): the wrist can sit further from its switch than its 310° range (seen 16 Nov 2026: 1.15 = 356° wasn't
+// enough, the left arm's J6 stopped short with direction and switch both fine). Too big = a broken switch winds the hand cable longer
+const float CAL_TRAVEL_MULT[] = {1.15, 1.15, 1.15, 1.15, 1.15, 1.6};
 // 设置关节的最大速度和加速度
 // JOINT_MAX_SPEED: 关节的最大速度数组，单位为度/秒
 // JOINT_MAX_ACCEL: 关节的最大加速度数组，单位为度/秒^2
@@ -285,14 +289,14 @@ int calibrateJoints(int* calJoints) {
   // 检查要校准的关节
   bool calAllDone = false;
   bool calJointsDone[NUM_JOINTS];
-  // Humanoi: a joint may travel at most its full range +15% — past that with no switch = wrong direction/broken switch/something stuck -> stop that joint
+  // Humanoi: a joint may travel at most its full range x CAL_TRAVEL_MULT — past that with no switch = wrong direction/broken switch/something stuck -> stop that joint
   long startPos[NUM_JOINTS];
   long maxTravel[NUM_JOINTS];
   int failed = 0;
   for (int i = 0; i < NUM_JOINTS; ++i) {
     calJointsDone[i] = !calJoints[i];
     startPos[i] = stepperJoints[i].currentPosition();
-    maxTravel[i] = (long)((JOINT_LIMIT_MAX[i] - JOINT_LIMIT_MIN[i]) * MOTOR_STEPS_PER_DEG[i] * 1.15);
+    maxTravel[i] = (long)((JOINT_LIMIT_MAX[i] - JOINT_LIMIT_MIN[i]) * MOTOR_STEPS_PER_DEG[i] * CAL_TRAVEL_MULT[i]);
   }
 
   // 第一次校准通过，快速速度 (Humanoi v4: same deg/s whatever J1's gearbox)

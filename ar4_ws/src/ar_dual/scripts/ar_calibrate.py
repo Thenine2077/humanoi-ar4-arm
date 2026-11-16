@@ -68,10 +68,15 @@ def describe(group, trim, after):
     return "\n".join(lines)
 
 
+def parse_jp(line):
+    """บรรทัด JP -> มุม J1..J6 (องศา ก่อนบวก DRIVER_OFFSETS) — None ถ้าไม่ครบ"""
+    vals = dict(re.findall(r"([A-F])(-?[0-9.]+)", line))
+    return [float(vals[a]) for a in AXES] if len(vals) == 6 else None
+
+
 def board_joints(ser):
     """มุมที่บอร์ดรายงาน J1..J6 (องศา ก่อนบวก DRIVER_OFFSETS) — None ถ้าไม่ตอบ"""
-    vals = dict(re.findall(r"([A-F])(-?[0-9.]+)", ask(ser, b"JP\n", "JP")))
-    return [float(vals[a]) for a in AXES] if len(vals) == 6 else None
+    return parse_jp(ask(ser, b"JP\n", "JP"))
 
 
 def go_after_calibrate(ser, path, after, calibrated):
@@ -88,12 +93,16 @@ def go_after_calibrate(ser, path, after, calibrated):
         target[j] = deg - DRIVER_OFFSETS[j]
         print(f"→ ข้อ {j + 1} ไป {deg:+.1f}° (มุมจริง) ...", flush=True)
         # MT ส่งมุมปัจจุบันของข้ออื่นกลับไปตรงๆ ข้ออื่นจึงไม่ขยับ (รวมข้อที่ยังไม่ calibrate)
-        ask(ser, ("MT" + "".join(f"{a}{v:.6f}" for a, v in zip(AXES, target)) + "\n").encode(), "JP")
+        mt = ("MT" + "".join(f"{a}{v:.6f}" for a, v in zip(AXES, target)) + "\n").encode()
+        ask(ser, mt, "JP")
         t_end = time.monotonic() + 30
         while time.monotonic() < t_end:
             time.sleep(0.2)
             try:
-                now = board_joints(ser)
+                # ส่ง MT ซ้ำทุกรอบแบบที่ ROS ทำ: MT ครั้งเดียวทำให้มุมที่บอร์ดรายงานเลยเป้าไป 2.4% ของระยะ
+                # (เฟิร์มแวร์รายงานตำแหน่ง ×1.024 แต่สั่งมอเตอร์ไม่คูณ — J5 หมุน ~35° เลยไป ~0.8° เกินเกณฑ์ 0.3°
+                # แล้วค้างอยู่อย่างนั้นจนหมด 30 วินาที) ส่งซ้ำแล้วบอร์ดแก้ระยะที่เหลือเองจนตรงเป้า
+                now = parse_jp(ask(ser, mt, "JP"))
             except (serial.SerialException, OSError):  # USB หลุดระหว่างหมุน — บอร์ดหมุนต่อเอง รอพอร์ตกลับมา
                 try:
                     ser.close()

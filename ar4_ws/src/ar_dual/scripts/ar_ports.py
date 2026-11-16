@@ -107,11 +107,16 @@ def read_joints(ser):
 
 def move_to(ser, target, joint, timeout=8.0):
     """ส่ง MT (รูปแบบเดียวกับไดรเวอร์ ROS) แล้วรอจนข้อ joint ถึงเป้า — คืน True ถ้าถึงในเวลา"""
-    ask(ser, "MT" + "".join(f"{a}{v:.6f}" for a, v in zip(AXES, target)), "JP")
+    mt = "MT" + "".join(f"{a}{v:.6f}" for a, v in zip(AXES, target))
+    ask(ser, mt, "JP")
     t_end = time.monotonic() + timeout
     while time.monotonic() < t_end:
         time.sleep(0.1)
-        now = read_joints(ser)
+        # ส่ง MT ซ้ำแบบที่ ROS ทำ — MT ครั้งเดียวทำให้มุมที่บอร์ดรายงานเลยเป้า 2.4% ของระยะ (รายงาน ×1.024 แต่สั่งมอเตอร์ไม่คูณ)
+        # หมุนเกิน ~12° จะเลยเกณฑ์ 0.3° แล้วค้างจนหมดเวลา · คำตอบของ MT คือ JP ตำแหน่งก่อนรับคำสั่ง
+        reply = ask(ser, mt, "JP")
+        vals = dict(re.findall(r"([A-F])(-?[0-9.]+)", reply or ""))
+        now = [float(vals[a]) for a in AXES] if len(vals) == len(AXES) else None
         if now and abs(now[joint] - target[joint]) < 0.3:
             return True
     return False
