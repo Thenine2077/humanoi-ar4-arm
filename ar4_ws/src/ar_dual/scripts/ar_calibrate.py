@@ -217,12 +217,12 @@ def main():
     if not ask(ser, b"JP\n", "JP"):
         sys.exit(f"Teensy ที่ {path} ไม่ตอบแบบเฟิร์มแวร์ ROS — ไม่ calibrate")
     fw = ask(ser, b"JV\n", "JV")
-    if groups != [""] and fw not in ("JVseq1", "JVseq2", "JVseq3"):
+    if groups != [""] and fw not in ("JVseq1", "JVseq2", "JVseq3", "JVseq4"):
         sys.exit("เฟิร์มแวร์บนบอร์ดนี้เป็นต้นฉบับ (เลือกข้อไม่ได้ — JC5 จะหมุนทั้ง 6 ข้อ) — แฟลช AR4_ROS2_seq ก่อน "
                  "หรือใช้ together ถ้ายอมให้หมุนพร้อมกัน (ถอดมือก่อน)")
-    if fw not in ("JVseq2", "JVseq3"):
+    if fw not in ("JVseq2", "JVseq3", "JVseq4"):
         print("หมายเหตุ: เฟิร์มแวร์นี้ไม่ใช่ v2/v3 — ถ้าข้อไหนหาสวิตช์ไม่เจอ บอร์ดจะค้างจนกว่าจะปิดไฟแขน", flush=True)
-    if arm and fw in ("JVseq2", "JVseq3"):  # พอร์ตมาจากที่จำไว้ได้ (อีกแขนเปิดอยู่ ถามทุกบอร์ดไม่ได้) — เช็กชื่อก่อนขยับ
+    if arm and fw in ("JVseq2", "JVseq3", "JVseq4"):  # พอร์ตมาจากที่จำไว้ได้ (อีกแขนเปิดอยู่ ถามทุกบอร์ดไม่ได้) — เช็กชื่อก่อนขยับ
         name = ask(ser, b"JN\n", "JN")[2:].strip()
         if name != arm:
             sys.exit(f"✗ บอร์ดที่ {path} ชื่อ '{name or 'ไม่มีชื่อ'}' ไม่ใช่แขน {arm} — ไม่ calibrate (ดู arm ports ตอนระบบแขนปิด)")

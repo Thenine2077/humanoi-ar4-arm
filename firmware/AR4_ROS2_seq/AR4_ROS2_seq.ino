@@ -1,4 +1,4 @@
-// Humanoi AR4_ROS2_seq v3 — copy of AR4_ROS2.ino (the vendor's ROS firmware; the original is untouched, at C:\ar4_fw\AR4_ROS2)
+// Humanoi AR4_ROS2_seq v4 — copy of AR4_ROS2.ino (the vendor's ROS firmware; the original is untouched, at C:\ar4_fw\AR4_ROS2)
 // Differences from the original:
 //  1. JC can select joints (JC5, JC456 ...); other joints don't move — the original did all 6 at once and the hand on the arm tip crashed (2026-10-16)
 //  2. calibration can't hang forever: a joint that travels past its full range (+15%) without finding its switch stops and reports DB J<n> FAIL
@@ -9,7 +9,11 @@
 //  4. (v3) joint zero trims (JZ) stored in EEPROM: reported angle (JP / MT reply) = counted angle + trim, and the commanded angle (MT)
 //     has the trim subtracted before moving -> numbers in programs are true angles measured with a spirit level · calibration / rest pose / actual travel unchanged
 //     (previously the counted angle of joint 5 on the left arm was off from the true angle by −19° — 2026-10-26)
-//  Added commands: JV -> "JVseq3" · JN / JN=<name> · JD / JD=<6 digits 0|1 for J1..J6> · JZ / JZ=<6 values in degrees, comma-separated>
+//  5. (v4) J1 gearbox ratio (JG) stored in EEPROM: J1 steps/deg = 400 pulses/rev x gearbox x belt 4 / 360 — the right arm's J1 got a
+//     motor with a different gearbox (2026-11-12) and one hex must still serve both arms · no JG set = 10:1 = 44.44 steps/deg as before.
+//     J1's calibration speed, rest position and full-range check scale with it, so they stay the same in degrees
+//  Added commands: JV -> "JVseq4" · JN / JN=<name> · JD / JD=<6 digits 0|1 for J1..J6> · JZ / JZ=<6 values in degrees, comma-separated>
+//                  · JG / JG=<J1 gearbox ratio>
 //  Other commands (ST MT JP SS) and plain JC work as in the original
 
 #include <AccelStepper.h>
@@ -33,8 +37,16 @@ const int DIR_PINS[] = {1, 3, 5, 7, 9, 11};
 const int LIMIT_PINS[] = {26, 27, 28, 29, 30, 31};
 
 // 每度的步数（针对每个电机）
-const float MOTOR_STEPS_PER_DEG[] = {44.44444444, 55.55555556, 55.55555556,
-                                     43.55555556, 21.86024888, 21.11111111};
+// Humanoi v4: the compiled values; MOTOR_STEPS_PER_DEG[0] (J1) is recomputed from the J1 gearbox ratio stored with JG
+const float DEFAULT_STEPS_PER_DEG[] = {44.44444444, 55.55555556, 55.55555556,
+                                       43.55555556, 21.86024888, 21.11111111};
+float MOTOR_STEPS_PER_DEG[] = {44.44444444, 55.55555556, 55.55555556,
+                               43.55555556, 21.86024888, 21.11111111};
+// J1 drive train: driver pulses per motor turn (SERVO42C Mstep 2) x gearbox x belt — 400 x 10 x 4 / 360 = 44.44 steps/deg
+const float J1_PULSES_PER_REV = 400.0;
+const float J1_BELT = 4.0;
+const float J1_GEAR_DEFAULT = 10.0;
+const float J1_GEAR_MIN = 1.0, J1_GEAR_MAX = 500.0;
 // 每旋转的步数（针对每个电机）
 const int MOTOR_STEPS_PER_REV[] = {400, 400, 400, 400, 800, 400};
 
@@ -91,12 +103,33 @@ int ENC_RANGE_STEPS[NUM_JOINTS];
 // ---------- Humanoi: values stored on the board (EEPROM) ----------
 // [0..3] "HUM2"  [4] bits of joints whose motor turns reversed (bit0 = J1)  [8..39] arm name (0-terminated)
 // [40..51] zero trims J1..J6 (int16, units of 0.01°)  [52..53] "Z1" = trims present (old v2 boards have none -> 0 for every joint)
-// Still uses "HUM2" like v2 — going back to v2 keeps the arm name/motor directions
+// [56..59] J1 gearbox ratio (int32, units of 0.001)  [60..61] "G1" = ratio present (v2/v3 boards have none -> 10:1)
+// Still uses "HUM2" like v2 — going back to v2/v3 keeps the arm name/motor directions (and v3 the trims)
 const int EE_MAGIC = 0, EE_DIRMASK = 4, EE_NAME = 8, NAME_LEN = 32, EE_ZERO = 40, EE_ZERO_MARK = 52;
+const int EE_GEAR = 56, EE_GEAR_MARK = 60;
 const float ZERO_MAX_DEG = 45.0;
 uint8_t dirMask = 0;
 char armName[NAME_LEN] = "";
 float zeroTrim[6] = {0, 0, 0, 0, 0, 0};  // degrees: reported angle = counted angle + zeroTrim
+float j1Gear = J1_GEAR_DEFAULT;          // J1 gearbox ratio (JG)
+
+// J1 steps/deg from its gearbox ratio (the other joints keep their compiled values)
+void applyJ1Gear() {
+  MOTOR_STEPS_PER_DEG[0] = J1_PULSES_PER_REV * j1Gear * J1_BELT / 360.0;
+}
+
+// Encoder range of every joint — depends on steps/deg, so recompute after JG
+void updateEncRange() {
+  for (int i = 0; i < 6; ++i) {
+    int joint_range = JOINT_LIMIT_MAX[i] - JOINT_LIMIT_MIN[i];
+    ENC_RANGE_STEPS[i] = static_cast<int>(MOTOR_STEPS_PER_DEG[i] * joint_range * ENC_MULT[i]);
+  }
+}
+
+// Compiled values below are in steps for the compiled gearing; scaling by this keeps them the same in degrees
+float stepScale(int joint) { return MOTOR_STEPS_PER_DEG[joint] / DEFAULT_STEPS_PER_DEG[joint]; }
+float restEncPosition(int joint) { return REST_ENC_POSITIONS[joint] * stepScale(joint); }
+float calSpeed(int joint) { return CAL_SPEED * CAL_SPEED_MULT[joint] * stepScale(joint); }
 // Original default DIR: every joint inverted (DM542T) except J4 (DM320T)
 const bool DEFAULT_DIR_INVERT[] = {true, true, true, false, true, true};
 
@@ -117,6 +150,13 @@ void loadSettings() {
       zeroTrim[i] = c / 100.0;
     }
   }
+  j1Gear = J1_GEAR_DEFAULT;
+  if (EEPROM.read(EE_GEAR_MARK) == 'G' && EEPROM.read(EE_GEAR_MARK + 1) == '1') {
+    int32_t g = 0;
+    for (int k = 0; k < 4; ++k) g |= (int32_t)EEPROM.read(EE_GEAR + k) << (8 * k);
+    if (g >= J1_GEAR_MIN * 1000 && g <= J1_GEAR_MAX * 1000) j1Gear = g / 1000.0;
+  }
+  applyJ1Gear();
 }
 
 void saveSettings() {
@@ -130,6 +170,9 @@ void saveSettings() {
     EEPROM.write(EE_ZERO + 2 * i + 1, (c >> 8) & 0xFF);
   }
   EEPROM.write(EE_ZERO_MARK, 'Z'); EEPROM.write(EE_ZERO_MARK + 1, '1');
+  int32_t g = (int32_t)lroundf(j1Gear * 1000.0);
+  for (int k = 0; k < 4; ++k) EEPROM.write(EE_GEAR + k, (g >> (8 * k)) & 0xFF);
+  EEPROM.write(EE_GEAR_MARK, 'G'); EEPROM.write(EE_GEAR_MARK + 1, '1');
 }
 
 String zeroTrimString() {
@@ -163,11 +206,8 @@ void setup() {
     pinMode(STEP_PINS[i], OUTPUT); // 设置步进引脚为输出
     pinMode(DIR_PINS[i], OUTPUT); // 设置方向引脚为输出
     pinMode(LIMIT_PINS[i], INPUT_PULLUP); // 设置限位开关引脚为输入
-
-    int joint_range = JOINT_LIMIT_MAX[i] - JOINT_LIMIT_MIN[i];
-    ENC_RANGE_STEPS[i] =
-        static_cast<int>(MOTOR_STEPS_PER_DEG[i] * joint_range * ENC_MULT[i]);
   }
+  updateEncRange();  // Humanoi v4: from steps/deg (J1 follows the JG gearbox ratio)
 }
 
 bool initStateTraj(String inData) {
@@ -255,9 +295,9 @@ int calibrateJoints(int* calJoints) {
     maxTravel[i] = (long)((JOINT_LIMIT_MAX[i] - JOINT_LIMIT_MIN[i]) * MOTOR_STEPS_PER_DEG[i] * 1.15);
   }
 
-  // 第一次校准通过，快速速度
+  // 第一次校准通过，快速速度 (Humanoi v4: same deg/s whatever J1's gearbox)
   for (int i = 0; i < NUM_JOINTS; i++) {
-    stepperJoints[i].setSpeed(CAL_SPEED * CAL_SPEED_MULT[i] * CAL_DIR[i]);
+    stepperJoints[i].setSpeed(calSpeed(i) * CAL_DIR[i]);
   }
   while (!calAllDone) {
     calAllDone = true;
@@ -295,7 +335,7 @@ int calibrateJoints(int* calJoints) {
 void moveAwayFromLimitSwitch(int* calJoints) {
   // 使关节远离限位开关 (Humanoi: only the joints just calibrated — other joints don't move)
   for (int i = 0; i < NUM_JOINTS; i++) {
-    stepperJoints[i].setSpeed(calJoints[i] ? CAL_SPEED * CAL_SPEED_MULT[i] * CAL_DIR[i] * -1 : 0);
+    stepperJoints[i].setSpeed(calJoints[i] ? calSpeed(i) * CAL_DIR[i] * -1 : 0);
   }
   for (int j = 0; j < 10000000; j++) {
     for (int i = 0; i < NUM_JOINTS; ++i) {
@@ -461,11 +501,11 @@ void stateTRAJ() {
 
           for (int i = 0; i < NUM_JOINTS; ++i) {
             if (!calJoints[i]) continue;  // Humanoi: only calibrated joints return to the rest pose
-            if (abs(REST_ENC_POSITIONS[i] / ENC_MULT[i] - curMotorSteps[i]) >
+            if (abs(restEncPosition(i) / ENC_MULT[i] - curMotorSteps[i]) >
                 10) {
               restPosReached = false;
               float target_pos =
-                  (REST_ENC_POSITIONS[i] / ENC_MULT[i] - curMotorSteps[i]) *
+                  (restEncPosition(i) / ENC_MULT[i] - curMotorSteps[i]) *
                   ENC_DIR[i];
               stepperJoints[i].move(target_pos);
               stepperJoints[i].run();
@@ -511,7 +551,7 @@ void stateTRAJ() {
       } else if (function == "JV") {
         // Humanoi: identifies this version — ar_calibrate.py / ar_ports.py check it before sending JC5, JN, etc.
         // (the original doesn't answer JV and would calibrate all 6 joints on JC5 — never send it to the original)
-        Serial.println("JVseq3");
+        Serial.println("JVseq4");
       } else if (function == "JN") {
         // Humanoi: arm name "JN" = query, "JN=left" = set (stored in EEPROM)
         String arg = inData.substring(2);
@@ -565,6 +605,29 @@ void stateTRAJ() {
           }
         }
         Serial.println(String("JZ") + zeroTrimString());
+      } else if (function == "JG") {
+        // Humanoi v4: J1 gearbox ratio "JG" = query, "JG=139" = set (stored in EEPROM) · reply "JG<ratio>,<J1 steps/deg>"
+        // set it only while ROS is off · J1's step count is rescaled so its reported angle doesn't jump, but calibrate J1
+        // again before relying on it (the count came from the old ratio)
+        String arg = inData.substring(2);
+        arg.trim();
+        if (arg.startsWith("=")) {
+          float g = arg.substring(1).toFloat();
+          if (g >= J1_GEAR_MIN && g <= J1_GEAR_MAX) {
+            float oldSteps = MOTOR_STEPS_PER_DEG[0];
+            j1Gear = g;
+            applyJ1Gear();
+            updateEncRange();
+            saveSettings();
+            stepperJoints[0].setCurrentPosition(lroundf(stepperJoints[0].currentPosition() * MOTOR_STEPS_PER_DEG[0] / oldSteps));
+            stepperJoints[0].setAcceleration(JOINT_MAX_ACCEL[0] * MOTOR_STEPS_PER_DEG[0]);
+            stepperJoints[0].setMaxSpeed(JOINT_MAX_SPEED[0] * MOTOR_STEPS_PER_DEG[0]);
+            Serial.println("DB JG set - calibrate J1 again before using it");
+          } else {
+            Serial.println("DB JG ignored - J1 gearbox ratio must be 1..500, e.g. JG=139");
+          }
+        }
+        Serial.println(String("JG") + String(j1Gear, 3) + "," + String(MOTOR_STEPS_PER_DEG[0], 4));
       } else if (function == "ST") {
         // 初始化轨迹规划状态
         if (!initStateTraj(inData)) {

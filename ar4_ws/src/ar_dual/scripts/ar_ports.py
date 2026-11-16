@@ -5,6 +5,8 @@
   ar_ports.py --list               # ดูทุกบอร์ด: พอร์ต, เฟิร์มแวร์, ชื่อ, ข้อที่ตั้งกลับทิศ
   ar_ports.py --name <พอร์ต> left  # ตั้งชื่อแขนให้บอร์ดที่พอร์ตนั้น (ทำครั้งเดียว เก็บใน EEPROM ของบอร์ด)
   ar_ports.py --dir <พอร์ต> 000010 # ตั้งข้อที่มอเตอร์หมุนกลับด้าน J1..J6 (1 = กลับ) — แขนที่ประกอบข้อนั้นกลับด้าน
+  ar_ports.py --gear <พอร์ต> [อัตราทด]  # อัตราทดกล่องเกียร์ของมอเตอร์ J1 (ไม่ใส่ = ดูค่า) — เปลี่ยนมอเตอร์ J1 ที่เกียร์ไม่ใช่ 10:1
+                                   # (เฟิร์มแวร์ v4 เก็บใน EEPROM · ตั้งแล้วต้อง calibrate J1 ใหม่)
   ar_ports.py --identify           # ไล่ทีละบอร์ด: ข้อ 6 หมุนไป-กลับ 10° ให้ดูว่าแขนไหนขยับ แล้วตอบ l/r ตั้งชื่อให้เลย
   ar_ports.py --wiggle <พอร์ต|left|right>  # หมุนข้อ 6 ไป-กลับ ของบอร์ดเดียว (เช็กว่าชื่อนั้นคือแขนไหนจริง)
   ar_ports.py --jog <พอร์ต|left|right> <ข้อ 1-6> <องศา> [รอบ]  # หมุนข้อนั้นไปทางสวิตช์ -> กลับ -> อีกทาง -> กลับ
@@ -30,7 +32,8 @@ import serial
 AXES = "ABCDEF"      # ชื่อข้อในข้อความ JP / MT ของเฟิร์มแวร์ (J1..J6)
 WIGGLE_JOINT = 5     # ข้อ 6 (ข้อมือหมุน) — หมุนนิดเดียวไม่พาแขนหรือมือไปชนอะไร
 WIGGLE_DEG = 10.0
-SEQ_FW = ("seq2", "seq3")  # เฟิร์มแวร์ที่เก็บชื่อแขน/ทิศมอเตอร์ได้ (v3 = v2 + ค่าชดเชยศูนย์ JZ)
+SEQ_FW = ("seq2", "seq3", "seq4")  # เฟิร์มแวร์ที่เก็บชื่อแขน/ทิศมอเตอร์ได้ (v3 = v2 + ค่าชดเชยศูนย์ JZ, v4 = v3 + อัตราทดเกียร์ J1 JG)
+J1_PULSES_PER_REV, J1_BELT = 400, 4.0  # ต้องตรงกับเฟิร์มแวร์: step/องศาของ J1 = 400 × เกียร์ × 4 / 360
 JOG_MAX_DEG = 90.0
 # ทางที่แต่ละข้อวิ่งหาสวิตช์ตอน calibrate (เครื่องหมายของมุมปลาย CAL_END ใน ar_calibrate.py: J1 -170 J2 -42 J3 +52 ...)
 CAL_SIGN = [-1, -1, 1, -1, -1, 1]
@@ -240,6 +243,32 @@ def set_value(port, cmd, value):
         print(f"{port}: {cmd} = {reply}")
 
 
+def gear(port, value):
+    """ดู/ตั้งอัตราทดกล่องเกียร์ของมอเตอร์ J1 (JG) — เฟิร์มแวร์คำนวณ step/องศาของ J1 จากค่านี้"""
+    if value is not None:
+        try:
+            ratio = float(value)
+        except ValueError:
+            sys.exit("ใส่อัตราทดเป็นตัวเลข เช่น --gear COM9 139 (ดูจากป้ายมอเตอร์ ถ้ามีทศนิยมให้ใส่ด้วย เช่น 139.14)")
+        if not 1 <= ratio <= 500:
+            sys.exit("อัตราทด 1-500")
+        steps = J1_PULSES_PER_REV * ratio * J1_BELT / 360
+        print(f"J1: {J1_PULSES_PER_REV} พัลส์/รอบ × เกียร์ {ratio:g} × สายพาน {J1_BELT:g} / 360 = {steps:.4f} step/องศา "
+              f"(10:1 เดิม = {J1_PULSES_PER_REV * 10 * J1_BELT / 360:.4f})")
+    with serial.Serial(port, 115200, timeout=0.3) as ser:
+        time.sleep(0.2)
+        fw = ask(ser, "JV", "JV")
+        if fw != "seq4":
+            sys.exit(f"บอร์ดนี้เป็นเฟิร์มแวร์ {fw or 'ที่ไม่ตอบ JV'} — ต้องแฟลช AR4_ROS2_seq v4 ก่อนจึงตั้งอัตราทด J1 ได้")
+        reply = ask(ser, "JG" if value is None else f"JG={value}", "JG", wait=2.0)
+    if not reply:
+        sys.exit(f"{port}: บอร์ดไม่ตอบ JG")
+    ratio_s, steps_s = reply.split(",")
+    print(f"{port}: เกียร์ J1 {float(ratio_s):g}:1 = {float(steps_s):.4f} step/องศา")
+    if value is not None:
+        print("ต่อไป: calibrate J1 ใหม่ แล้วเช็กว่าหมุนได้องศาจริง (เช่น arm jog right 1 แล้ววัดมุมจริงเทียบ)")
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] == ["--name"] and len(args) == 3:
@@ -248,6 +277,8 @@ def main():
         if len(args[2]) != 6 or set(args[2]) - {"0", "1"}:
             sys.exit("ใส่ 6 หลัก 0/1 ของ J1..J6 เช่น 000010 = J5 กลับทิศ")
         return set_value(args[1], "JD", args[2])
+    if args[:1] == ["--gear"] and len(args) in (2, 3):
+        return gear(args[1], args[2] if len(args) == 3 else None)
     if args == ["--identify"]:
         return identify()
     if args[:1] == ["--wiggle"] and len(args) == 2:
