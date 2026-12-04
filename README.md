@@ -39,6 +39,8 @@ ar4/
 ├── firmware/
 │   ├── AR4_ROS2_seq/           ours (v4): AR4_ROS2 + joint-by-joint calibration, arm name/motor directions/zero trims/
 │   │                               J1 gearbox ratio in EEPROM (on both arms)
+│   ├── motor_jog/              ours: bench jog / speed test for one geared stepper on a STEP/DIR driver (SERVO42C, DM542…)
+│   │                               — any Arduino/Teensy/ESP32, Serial Monitor commands; not for the arm Teensys
 │   ├── AR4_ROS2/               the vendor's original Teensy firmware for ROS (do not edit)
 │   ├── AR4_teensy41_v43_HMI/   Teensy firmware for the HMI program (AR4.py) — from the vendor
 │   ├── AR4_nano_sketch/        the vendor's original Nano firmware
