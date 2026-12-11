@@ -1,0 +1,8 @@
+# Joints that `arm calibrate` / `arm recal` skip on each arm — broken motor, driver or limit switch.
+# Change with: arm calibrate-skip <left|right> <joints, e.g. 1 5 | none>   · one run only: arm calibrate right noskip
+# A skipped joint is never sent a calibrate command: its board number stays wherever it was (not a real angle).
+# 18 Nov 2026: right arm J1 (new SERVO42C gets no step pulses) and J5 don't work
+# 1 Dec 2026: right J1 driver fixed (SERVO42C En = Hold, MStep = 2) — take J1 off this list once it is mounted and
+#             turns toward its switch: arm calibrate-skip right 5
+left: []
+right: []

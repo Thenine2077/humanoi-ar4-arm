@@ -76,8 +76,10 @@
          (real angle 0) and read the program values: joint 1 7 · joint 2 2 · joint 3 0 · joint 4 7 · joint 5 −19 · joint 6 −15 -> off = −value read
          (if a joint looks more crooked in the model than before = flip that joint's sign)
          All joints have moved to the board's zero trim (config/zero_trims.yaml -> program values = real angles), so off is 0 on every joint
-         Joints moved to the board: that joint's off = 0 (otherwise it is compensated twice) — off is only for joints not yet moved -->
-    <xacro:ar_arm prefix="left_" parent="torso" off1="0" off2="0" off3="0" off4="0" off5="0" off6="0">
+         Joints moved to the board: that joint's off = 0 (otherwise it is compensated twice) — off is only for joints not yet moved
+         18 Nov 2026: off6 = 180 — the real hand sat on the other side of joint 6 from the model (user: turn J6 another 180°).
+         Model only: board numbers, limits and taught poses are unchanged -->
+    <xacro:ar_arm prefix="left_" parent="torso" off1="0" off2="0" off3="0" off4="0" off5="0" off6="180">
       <origin xyz="0 ${up_half_gap} 0" rpy="${up_left_rpy}"/>
     </xacro:ar_arm>
     <!-- Right arm: joint 4 zero is 180° from the original model (flip4) + joint 5 reversed (dir5)

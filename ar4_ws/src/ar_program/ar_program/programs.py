@@ -41,9 +41,10 @@ HAND_KEYS = {"left": "left_hand", "right": "right_hand"}  # hand on the left arm
 # self-taught hand gestures, per hand set (AmazingHand right hand set / left hand set — unrelated to which arm it is mounted on)
 HAND_POSE_KEYS = {"right": "hand_poses", "left": "hand_poses_left"}
 # hand gestures that can be commanded -> time the hand needs (seconds); the next step waits for it — names and actual gestures are in humanoi_games/hand_poses.py
-# (Humanoi repo), edit both together · victory / nonono = moving gestures
+# (Humanoi repo), edit both together · victory / nonono / count / ripple / beckon = moving gestures
 HAND_GESTURES = {"rock": 0.6, "paper": 0.6, "scissors": 0.6, "point": 0.6, "like": 0.6, "windup": 0.6,
-                 "fist": 0.6, "victory": 1.8, "nonono": 1.8, "relax": 0.3}
+                 "fist": 0.6, "rockon": 0.6, "two": 0.6, "three": 0.6,
+                 "victory": 1.8, "nonono": 1.8, "count": 2.0, "ripple": 1.9, "beckon": 2.4, "relax": 0.3}
 JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 
 # joint limits (rad) — same values as <ros2_control> in ar_dual/urdf/arm_control.xacro, which were converted from

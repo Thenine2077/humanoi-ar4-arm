@@ -1,0 +1,57 @@
+# Raw arm programs — arm raw <left|right> <program> [rounds] (ar_dual/scripts/ar_raw.py)
+# Straight to the Teensy, no ROS arm system, no calibration: only the joints you list move, the rest are never sent a new angle.
+# Angles are DEGREES FROM WHERE THE ARM IS WHEN THE PROGRAM STARTS (the board isn't calibrated). The arm goes back to that
+# start position at the end, after Ctrl+C and after any error. Allowed joints: --joints (default 2 and 3) · largest offset: --max (45°)
+# Step keys: j1..j6 (degrees from the start), hand (gesture: rock paper scissors like hello_L ... — needs arm player running),
+#            wait (seconds). Joints in the same step move together.
+# Sign of a joint = whatever the board's direction is — try a small value first (arm raw right j2=5) and watch which way it goes.
+# Easier: teach poses on the arm (arm raw right teach → jog J2/J3, h paper, save up) — saved under 'poses' below as real
+# angles (calibrate those joints first: arm calibrate right), then: arm raw right program wave up wait=1 down up down
+# A step can then be {pose: up} (real angles + the pose's hand gesture) and may carry wait / hand too.
+
+right_wave:
+- {hand: rock}
+- {j2: 15, j3: -20}
+- {j2: 25, j3: -35, hand: paper}
+- {wait: 0.5}
+- {j3: -25}
+- {j3: -40}
+- {j3: -25}
+- {j3: -40}
+- {hand: rock}
+- {j2: 0, j3: 0}
+right_hello:
+- {j2: 20, j3: -20, hand: paper}
+- {wait: 2.0}
+- {hand: rock}
+- {j2: 0, j3: 0}
+poses:
+  right:
+    start: {j2: 18.01, j3: 50.0, j4: 2.01, j6: 15.0}
+    shake1: {j2: 33.01, j3: 50.0, j4: 2.01, j6: 35.0}
+    shake2: {j2: 33.01, j3: 50.0, j4: 2.01, j6: 0.0}
+    h1: {j2: 48.0, j3: 50.0, j4: 2.01, j6: 0.03}
+    h2: {j2: 38.0, j3: 50.0, j4: 2.01, j6: 0.03}
+    h3: {j2: 38.0, j3: 50.0, j4: 2.01, j6: 10.03}
+    h4: {j2: 38.0, j3: 50.0, j4: 2.01, j6: -9.97}
+right_h:
+- {pose: h1}
+- {pose: h2}
+- {pose: h3}
+- {pose: h4}
+right_dance:
+- {pose: start}
+- {pose: shake1}
+- {pose: shake2}
+- {pose: shake1}
+- {pose: shake2}
+- {pose: h1}
+- {pose: h2}
+- {pose: h1}
+- {pose: h2}
+- {pose: h3}
+- {pose: h4}
+- {pose: h3}
+- {pose: h4}
+- {pose: h2}
+- {pose: start}
